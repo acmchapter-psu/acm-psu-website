@@ -436,6 +436,54 @@
       .join("");
   }
 
+  /* Whoever holds an executive position right now. The cards in index.html are
+   * only the fallback for when the directory cannot be reached. */
+  function renderLeadership(leaders) {
+    var grid = document.querySelector("#team .team-grid");
+    if (!grid) return;
+    var label = document.querySelector("[data-student-leadership-label]");
+    grid.style.display = leaders.length ? "" : "none";
+    if (label) label.hidden = !leaders.length;
+    grid.replaceChildren.apply(
+      grid,
+      leaders.map(function (person) {
+        var el = document.createElement("div");
+        el.className = "team-member";
+        el.innerHTML =
+          '<div class="team-img-wrapper"><div aria-hidden="true" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--bg-base);font-family:var(--font-display);font-size:2.5rem;color:var(--text-dark)">' +
+          escapeHtml(
+            person.name
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map(function (word) {
+                return word.charAt(0);
+              })
+              .join("")
+              .toUpperCase(),
+          ) +
+          '</div></div><div class="team-info"><h3 class="team-name">' +
+          escapeHtml(person.name) +
+          '</h3><div class="team-role mono-meta"><span>' +
+          escapeHtml(person.current_position) +
+          "</span></div></div>";
+        if (person.avatar_path) {
+          var photo = document.createElement("img");
+          photo.src =
+            window.ACM_ENV.supabaseUrl +
+            "/storage/v1/object/public/avatars/" +
+            person.avatar_path.split("/").map(encodeURIComponent).join("/");
+          photo.alt = "Portrait of " + person.name;
+          photo.loading = "lazy";
+          photo.style.cssText =
+            "width:100%;aspect-ratio:1;object-fit:cover;display:block";
+          el.querySelector(".team-img-wrapper").replaceChildren(photo);
+        }
+        return el;
+      }),
+    );
+  }
+
   function renderFacultyAdvisors(advisors) {
     var team = document.querySelector("#team");
     if (!team) return;
@@ -579,7 +627,7 @@
     return escapeHtml(value).replace(/`/g, "&#096;");
   }
 
-  var publicDataCache = { events: null, advisors: null };
+  var publicDataCache = { events: null, leaders: null, advisors: null };
 
   function renderCachedPublicData() {
     if (publicDataCache.events) {
@@ -587,6 +635,7 @@
       syncSelectedWork(publicDataCache.events);
       syncStructuredData(publicDataCache.events);
     }
+    if (publicDataCache.leaders) renderLeadership(publicDataCache.leaders);
     if (publicDataCache.advisors)
       renderFacultyAdvisors(publicDataCache.advisors);
   }
@@ -607,6 +656,17 @@
         })
         .catch(function () {
           /* Public pages remain usable with their static content if live data is unavailable. */
+        });
+      apiGet(
+        env,
+        "public_member_directory?select=name,current_position,avatar_path&status=eq.active&university_role=eq.student&position_category=eq.executive&order=position_rank.asc,name.asc",
+      )
+        .then(function (leaders) {
+          publicDataCache.leaders = leaders;
+          renderCachedPublicData();
+        })
+        .catch(function () {
+          /* The static leadership cards remain if the directory is unavailable. */
         });
       apiGet(
         env,

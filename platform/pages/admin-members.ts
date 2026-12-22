@@ -185,6 +185,23 @@ async function start(): Promise<void> {
         }),
       ),
 
+      field({
+        label: "If the position is already full",
+        name: "replace_holders",
+        type: "select",
+        value: "no",
+        options: [
+          {
+            value: "no",
+            label: "Stop — tell me who holds it",
+          },
+          {
+            value: "yes",
+            label: "Replace the current holder (their term ends the day before)",
+          },
+        ],
+      }),
+
       reasonField({
         label: "Why this position?",
         required: false,
@@ -454,7 +471,8 @@ async function start(): Promise<void> {
             {
               class: "mono-meta dim-text",
             },
-            "The current position is closed automatically; nothing is overwritten.",
+            "Their current position is closed automatically; nothing is overwritten. " +
+              "A replaced holder keeps their past term on record.",
           ),
 
           h(
@@ -490,6 +508,8 @@ async function start(): Promise<void> {
                       new Date().toISOString().slice(0, 10),
 
                     textOf(values, "reason") || null,
+
+                    textOf(values, "replace_holders") === "yes",
                   );
 
                   modal.close();

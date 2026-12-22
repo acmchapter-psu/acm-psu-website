@@ -262,6 +262,7 @@
 
     if (chapter && chapter.current) {
       roster.innerHTML = currentMarkup;
+      document.dispatchEvent(new CustomEvent("acm:currentchapter"));
       return;
     }
 

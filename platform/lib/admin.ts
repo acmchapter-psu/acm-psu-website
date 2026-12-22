@@ -442,6 +442,7 @@ export async function grantPosition(
   positionId: string,
   effectiveOn: string,
   reason: string | null,
+  replaceHolders = false,
 ): Promise<void> {
   const { error } = await requireClient().rpc("grant_position", {
     target_user: userId,
@@ -449,6 +450,7 @@ export async function grantPosition(
     effective_on: effectiveOn,
     fallback_title: null,
     reason,
+    replace_holders: replaceHolders,
   });
   if (error) throw new Error(error.message);
   void bestEffortFunctionSync("club-records-sheet-sync", {

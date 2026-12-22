@@ -7,28 +7,21 @@
  * and whose account is live. Email and student ID are not columns on that view
  * at all, so no mistake here can leak them.
  *
- * There are two jobs here.
+ * Once the directory answers, IT decides who is on this page and where:
  *
- * APPEND — a member with no hand-written card gets one, as before.
+ *   Executive Council  current students holding an executive position
+ *   General Assembly   every other current student
+ *   Alumni             people whose membership status is alumni
+ *   (nowhere)          withdrawn, inactive, disabled or private accounts, and
+ *                      hand-written cards with no matching public account
  *
- * ADOPT  — a member who IS hand-written in team.html has their card taken over
- *          by their account, so the person can maintain it from the portal
- *          instead of asking someone to edit HTML.
+ * So ending a membership or handing a role over in the portal is all it takes
+ * to update this page. Nobody has to edit team.html when someone leaves.
  *
- * Adoption is deliberately conservative, because team.html is the source of
- * truth until an account proves it has something better:
- *
- *   - Only non-empty database values are applied. An empty bio in the database
- *     never blanks a hand-written one.
- *   - Fields the schema does not model at all — the college line, for one —
- *     are carried across from the existing card untouched.
- *   - The replacement is built in the same shape as the card it replaces, so a
- *     lead card stays a lead card.
- *   - If the platform is unreachable, nothing runs and the hand-written page
- *     is exactly what it always was.
- *
- * The net effect is that the page looks identical the moment this ships, and
- * starts reflecting portal edits as soon as someone makes one.
+ * The cards in team.html are the offline fallback, shown only when the
+ * platform is unreachable. A hand-written card whose owner is still on the
+ * council is reused rather than rebuilt: non-empty account values are laid
+ * over it, and fields the schema does not model (the college line) survive.
  */
 import { isConfigured, supabase } from "../lib/supabase.js";
 import { h } from "../lib/dom.js";
@@ -375,6 +368,111 @@ function adopt(
   }
 }
 
+/** Current students in an executive role (President, Vice President…). */
+function isExecutive(member: PublicMember): boolean {
+  return (
+    member.status === "active" && member.position_category === "executive"
+  );
+}
+
+/** The most recent position someone held, by when it ended. */
+function lastTerm(terms: PublicTerm[]): PublicTerm | undefined {
+  const end = (term: PublicTerm) => term.ended_on ?? "9999-12-31";
+  return [...terms].sort(
+    (a, b) =>
+      end(b).localeCompare(end(a)) || b.started_on.localeCompare(a.started_on),
+  )[0];
+}
+
+/** Restyles a freshly built member card as a council (lead) card. */
+function asLeadCard(
+  el: HTMLElement,
+  member: PublicMember,
+  avatarUrl: string | null,
+): HTMLElement {
+  el.className = "lead-card person-card";
+  const subtitle = member.department || member.major;
+  el.replaceChildren(
+    avatarUrl
+      ? h("img", {
+          class: "lead-img",
+          src: avatarUrl,
+          alt: `Portrait of ${member.name}`,
+          loading: "lazy",
+        })
+      : h(
+          "div",
+          {
+            class: "lead-img",
+            style: {
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "var(--bg-base)",
+              fontFamily: "var(--font-display)",
+              fontSize: "3rem",
+              color: "var(--text-dark)",
+            },
+            "aria-hidden": "true",
+          },
+          initials(member.name),
+        ),
+    h(
+      "div",
+      { class: "lead-content" },
+      h(
+        "div",
+        {},
+        h(
+          "span",
+          { class: "tag tag-active" },
+          (member.current_position ?? "Officer").toUpperCase(),
+        ),
+        h("h3", { class: "lead-name" }, member.name),
+        subtitle ? h("p", { class: "mono-meta" }, subtitle) : null,
+      ),
+      h(
+        "div",
+        { class: "mono-meta dim-text" },
+        `ID: ${member.member_no ?? shortId(member.user_id)}`,
+      ),
+    ),
+  );
+  return el;
+}
+
+/** A roster heading, "LEVEL_02 // 3 RECORDS" on the right. */
+function sectionLabel(
+  title: string,
+  level: string,
+  count: number,
+): HTMLElement {
+  return h(
+    "div",
+    { class: "section-label" },
+    h("h2", title),
+    h(
+      "span",
+      { class: "mono-meta" },
+      `${level} // ${count} RECORD${count === 1 ? "" : "S"}`,
+    ),
+  );
+}
+
+/**
+ * Resolves once the current chapter is on screen. The same #roster element
+ * shows previous years (?year=2025), and today's members must never be
+ * written into one of those.
+ */
+function currentChapterShown(roster: HTMLElement): Promise<void> {
+  if (roster.querySelector(".lead-grid")) return Promise.resolve();
+  return new Promise((resolve) => {
+    document.addEventListener("acm:currentchapter", () => resolve(), {
+      once: true,
+    });
+  });
+}
+
 async function start(): Promise<void> {
   if (!isConfigured || !supabase) return;
 
@@ -395,19 +493,6 @@ async function start(): Promise<void> {
     member.avatar_path
       ? storage.getPublicUrl(member.avatar_path).data.publicUrl
       : null;
-
-  // Hand-designed cards opt into adoption with an explicit stable slug. Name
-  // text is presentation only and is never used as the identity join.
-  const written = new Map<string, HTMLElement>();
-  for (const el of roster.querySelectorAll<HTMLElement>("[data-person-slug]")) {
-    const slug = (el.dataset.personSlug ?? "").trim();
-    if (slug) written.set(slug, el);
-  }
-
-  const slugOf = (member: PublicMember) =>
-    member.person_slug ?? personSlug(member.name);
-  const adopted = members.filter((member) => written.has(slugOf(member)));
-  const fresh = members.filter((member) => !written.has(slugOf(member)));
 
   /*
    * Role progressions, fetched once for everyone being adopted. A failure here
@@ -455,85 +540,91 @@ async function start(): Promise<void> {
     }
   }
 
-  for (const member of adopted) {
-    const existingCard = written.get(slugOf(member));
-    if (!existingCard) continue;
+  await currentChapterShown(roster);
 
-    try {
-      adopt(
-        existingCard,
-        member,
-        avatar(member),
-        termsByUser.get(member.user_id) ?? [],
-        contributionsByUser.get(member.user_id) ?? [],
-        participationByUser.get(member.user_id) ?? [],
-      );
-    } catch (error) {
-      // A card that cannot be adopted keeps its hand-written content, which is
-      // a correct page. Never let one profile take the roster down.
-      console.error(
-        `Could not adopt the roster card for ${member.name}:`,
-        error,
-      );
-    }
+  // Hand-designed cards are matched on an explicit stable slug. Name text is
+  // presentation only and is never used as the identity join.
+  const written = new Map<string, HTMLElement>();
+  for (const el of roster.querySelectorAll<HTMLElement>("[data-person-slug]")) {
+    const slug = (el.dataset.personSlug ?? "").trim();
+    if (slug) written.set(slug, el);
   }
 
-  document.dispatchEvent(new CustomEvent("acm:rosterupdated"));
-
-  if (!fresh.length) return;
-
+  const termsOf = (member: PublicMember) =>
+    termsByUser.get(member.user_id) ?? [];
   const build = (member: PublicMember) =>
     card(
       member,
       avatar(member),
-      termsByUser.get(member.user_id) ?? [],
+      termsOf(member),
       contributionsByUser.get(member.user_id) ?? [],
       participationByUser.get(member.user_id) ?? [],
     );
 
-  // Faculty are split out before anything is rendered. The assembly grid is
-  // the student roster; instructors and staff get their own section below it.
-  const students = fresh.filter((member) => !isFaculty(member));
-  const faculty = fresh.filter(isFaculty);
-
-  if (students.length) {
-    const grid = h("div", { class: "members-grid" }, students.map(build));
-
-    // Replace the "roster pending" placeholder if it is still showing;
-    // otherwise append to whatever roster markup is already there.
-    const placeholder = roster.querySelector(".roster-empty");
-    if (placeholder) {
-      placeholder.replaceWith(grid);
-      const label = roster.querySelector(".section-label .mono-meta");
-      if (label) label.textContent = `LEVEL_02 // ${students.length} RECORDS`;
-    } else {
-      roster.appendChild(grid);
-    }
-  }
-
-  // Faculty lead the roster, above the student Executive Council.
-  if (faculty.length) {
-    roster.prepend(
-      h(
-        "div",
-        { class: "section-label" },
-        h("h2", "Faculty Advisors"),
-        h(
-          "span",
-          { class: "mono-meta" },
-          `LEVEL_00 // ${faculty.length} RECORD${faculty.length === 1 ? "" : "S"}`,
-        ),
-      ),
-      h("div", { class: "members-grid" }, faculty.map(build)),
+  const buildLead = (member: PublicMember): HTMLElement => {
+    const existingCard = written.get(
+      member.person_slug ?? personSlug(member.name),
     );
-  }
+    if (!existingCard) return asLeadCard(build(member), member, avatar(member));
+    adopt(
+      existingCard,
+      member,
+      avatar(member),
+      termsOf(member),
+      contributionsByUser.get(member.user_id) ?? [],
+      participationByUser.get(member.user_id) ?? [],
+    );
+    return existingCard;
+  };
 
-  /*
-   * The slot reserved this section's height so prepending it would not shove
-   * the roster down the page. Its job is done either way — including when no
-   * faculty came back, where leaving it would hold open empty space.
-   */
-  roster.querySelector(".faculty-slot")?.remove();
+  const buildAlumnus = (member: PublicMember): HTMLElement => {
+    const last = lastTerm(termsOf(member));
+    const el = build({
+      ...member,
+      current_position: last ? `Former ${last.title}` : "Alumni",
+    });
+    el.dataset.personTerm = last ? termLabel(last.started_on, last.ended_on) : "";
+    return el;
+  };
+
+  // Faculty are split out first: instructors and staff are in the directory
+  // because they hold a chapter position, but they are not assembly members.
+  const faculty = members.filter(isFaculty);
+  const students = members.filter((member) => !isFaculty(member));
+  const executives = students.filter(isExecutive);
+  const assembly = students.filter(
+    (member) => member.status === "active" && !isExecutive(member),
+  );
+  const leftOn = (member: PublicMember) =>
+    lastTerm(termsOf(member))?.ended_on ?? "";
+  const alumni = students
+    .filter((member) => member.status === "alumni")
+    .sort((a, b) => leftOn(b).localeCompare(leftOn(a))); // latest to leave first
+
+  const pending = roster.querySelector(".roster-empty");
+  const sections: Element[] = [];
+  const add = (
+    title: string,
+    level: string,
+    people: HTMLElement[],
+    grid = "members-grid",
+  ) => {
+    if (!people.length) return;
+    sections.push(
+      sectionLabel(title, level, people.length),
+      h("div", { class: grid }, people),
+    );
+  };
+
+  add("Faculty Advisors", "LEVEL_00", faculty.map(build));
+  add("Executive Council", "LEVEL_01", executives.map(buildLead), "lead-grid");
+  add("General Assembly", "LEVEL_02", assembly.map(build));
+  if (!assembly.length && pending) sections.push(pending);
+  add("Alumni", "LEVEL_03", alumni.map(buildAlumnus));
+
+  // One swap, after everything is built: if anything above threw, the
+  // fallback page is still intact. This also drops the .faculty-slot spacer.
+  roster.replaceChildren(...sections);
 
   document.dispatchEvent(new CustomEvent("acm:rosterupdated"));
 }

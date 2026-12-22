@@ -158,6 +158,7 @@ export async function archiveCategories(): Promise<ArchiveCategory[]> {
   );
 }
 
+/** Every live project and event, newest start date first; undated ones last. */
 export async function projects(): Promise<Project[]> {
   return (
     unwrap(
@@ -165,8 +166,8 @@ export async function projects(): Promise<Project[]> {
         .from("projects")
         .select("*")
         .is("deleted_at", null)
-        .order("sort_index")
-        .order("starts_on", { ascending: false }),
+        .order("starts_on", { ascending: false, nullsFirst: false })
+        .order("title"),
     ) ?? []
   );
 }
