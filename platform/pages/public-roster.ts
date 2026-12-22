@@ -11,7 +11,8 @@
  *
  *   Executive Council  current students holding an executive position
  *   General Assembly   every other current student
- *   Alumni             people whose membership status is alumni
+ *   Alumni             people whose membership status is alumni; shown when
+ *                      "Alumni" is chosen in the selector (see team.js)
  *   (nowhere)          withdrawn, inactive, disabled or private accounts, and
  *                      hand-written cards with no matching public account
  *
@@ -540,16 +541,6 @@ async function start(): Promise<void> {
     }
   }
 
-  await currentChapterShown(roster);
-
-  // Hand-designed cards are matched on an explicit stable slug. Name text is
-  // presentation only and is never used as the identity join.
-  const written = new Map<string, HTMLElement>();
-  for (const el of roster.querySelectorAll<HTMLElement>("[data-person-slug]")) {
-    const slug = (el.dataset.personSlug ?? "").trim();
-    if (slug) written.set(slug, el);
-  }
-
   const termsOf = (member: PublicMember) =>
     termsByUser.get(member.user_id) ?? [];
   const build = (member: PublicMember) =>
@@ -560,22 +551,6 @@ async function start(): Promise<void> {
       contributionsByUser.get(member.user_id) ?? [],
       participationByUser.get(member.user_id) ?? [],
     );
-
-  const buildLead = (member: PublicMember): HTMLElement => {
-    const existingCard = written.get(
-      member.person_slug ?? personSlug(member.name),
-    );
-    if (!existingCard) return asLeadCard(build(member), member, avatar(member));
-    adopt(
-      existingCard,
-      member,
-      avatar(member),
-      termsOf(member),
-      contributionsByUser.get(member.user_id) ?? [],
-      participationByUser.get(member.user_id) ?? [],
-    );
-    return existingCard;
-  };
 
   const buildAlumnus = (member: PublicMember): HTMLElement => {
     const last = lastTerm(termsOf(member));
@@ -601,6 +576,47 @@ async function start(): Promise<void> {
     .filter((member) => member.status === "alumni")
     .sort((a, b) => leftOn(b).localeCompare(leftOn(a))); // latest to leave first
 
+  // Handed over before waiting on the current chapter, so a direct link to
+  // ?year=alumni works too.
+  if (alumni.length) {
+    document.dispatchEvent(
+      new CustomEvent("acm:alumniready", {
+        detail: [
+          sectionLabel("Alumni", "ARCHIVE", alumni.length),
+          h("div", { class: "members-grid" }, alumni.map(buildAlumnus)),
+        ]
+          .map((node) => node.outerHTML)
+          .join(""),
+      }),
+    );
+  }
+
+  await currentChapterShown(roster);
+
+  // Hand-designed cards are matched on an explicit stable slug. Name text is
+  // presentation only and is never used as the identity join.
+  const written = new Map<string, HTMLElement>();
+  for (const el of roster.querySelectorAll<HTMLElement>("[data-person-slug]")) {
+    const slug = (el.dataset.personSlug ?? "").trim();
+    if (slug) written.set(slug, el);
+  }
+
+  const buildLead = (member: PublicMember): HTMLElement => {
+    const existingCard = written.get(
+      member.person_slug ?? personSlug(member.name),
+    );
+    if (!existingCard) return asLeadCard(build(member), member, avatar(member));
+    adopt(
+      existingCard,
+      member,
+      avatar(member),
+      termsOf(member),
+      contributionsByUser.get(member.user_id) ?? [],
+      participationByUser.get(member.user_id) ?? [],
+    );
+    return existingCard;
+  };
+
   const pending = roster.querySelector(".roster-empty");
   const sections: Element[] = [];
   const add = (
@@ -620,7 +636,6 @@ async function start(): Promise<void> {
   add("Executive Council", "LEVEL_01", executives.map(buildLead), "lead-grid");
   add("General Assembly", "LEVEL_02", assembly.map(build));
   if (!assembly.length && pending) sections.push(pending);
-  add("Alumni", "LEVEL_03", alumni.map(buildAlumnus));
 
   // One swap, after everything is built: if anything above threw, the
   // fallback page is still intact. This also drops the .faculty-slot spacer.

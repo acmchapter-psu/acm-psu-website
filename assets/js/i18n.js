@@ -225,6 +225,10 @@
     "VICE PRESIDENT": "نائبة الرئيس",
     "General Assembly": "الجمعية العمومية",
     Alumni: "الخريجون",
+    ALUMNI: "الخريجون",
+    "No alumni listed yet": "لا يوجد خريجون مدرجون بعد",
+    "Alumni appear here when their profile is public.":
+      "يظهر الخريجون هنا عندما تكون ملفاتهم الشخصية عامة.",
     "PEOPLE / PROFILE": "الأعضاء / الملف الشخصي",
     "Member profile": "الملف الشخصي للعضو",
     Role: "الدور",

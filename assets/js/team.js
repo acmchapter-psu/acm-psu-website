@@ -27,8 +27,11 @@
  *       ]
  *   }
  *
- * Leave `leads` and `members` empty (or omit them) and the year renders an
- * "not yet digitised" placeholder instead. `photo` is optional.
+ * A year with no leads and no members is left out of the selector entirely.
+ * `photo` is optional.
+ *
+ * The Alumni entry is filled by platform/pages/public-roster.ts from members'
+ * accounts; there is nothing to maintain for it here.
  * --------------------------------------------------------------------------- */
 
 (function () {
@@ -38,14 +41,18 @@
 
   var CHAPTERS = {
     2026: { label: "2026", current: true },
-    2025: { label: "2025", leads: [], members: [] },
-    2024: { label: "2024", leads: [], members: [] },
-    2023: { label: "2023", leads: [], members: [] },
-    2022: { label: "2022", leads: [], members: [] },
-    2016: { label: "ORIGIN_2016", leads: [], members: [] },
+    alumni: { label: "ALUMNI", alumni: true },
   };
 
-  var ORDER = ["2026", "2025", "2024", "2023", "2022", "2016"];
+  /* Current chapter, then alumni, then past years newest first. */
+  var ORDER = [CURRENT, "alumni"].concat(
+    Object.keys(CHAPTERS)
+      .filter(function (key) {
+        return /^\d+$/.test(key) && key !== CURRENT && hasPeople(CHAPTERS[key]);
+      })
+      .sort()
+      .reverse(),
+  );
 
   var roster = document.getElementById("roster");
   var select = document.getElementById("year-select");
@@ -60,6 +67,15 @@
   document.addEventListener("acm:rosterupdated", function () {
     if (select.value === CURRENT) {
       currentMarkup = roster.innerHTML;
+    }
+  });
+
+  /* Sent by public-roster.ts once the live directory has been read. */
+  var alumniMarkup = "";
+  document.addEventListener("acm:alumniready", function (event) {
+    alumniMarkup = event.detail || "";
+    if (select.value === "alumni") {
+      renderChapter("alumni");
     }
   });
 
@@ -266,6 +282,16 @@
       return;
     }
 
+    if (chapter && chapter.alumni) {
+      roster.innerHTML =
+        alumniMarkup ||
+        '<div class="roster-empty">' +
+          '<div class="headline">No alumni listed yet</div>' +
+          '<p class="mono-meta dim-text">Alumni appear here when their ' +
+          "profile is public.</p></div>";
+      return;
+    }
+
     if (!hasPeople(chapter)) {
       roster.innerHTML =
         '<div class="roster-empty">' +
@@ -305,7 +331,7 @@
   }
 
   function setYear(year, push) {
-    if (!CHAPTERS[year]) {
+    if (ORDER.indexOf(year) === -1) {
       year = CURRENT;
     }
 
@@ -318,7 +344,7 @@
       titleYear.textContent = "/ " + label;
     }
     if (gen) {
-      gen.textContent = "GEN_" + year;
+      gen.textContent = CHAPTERS[year].alumni ? "ALUMNI" : "GEN_" + year;
     }
     document.title = "People / " + label + " — ACM PSU";
 
@@ -342,11 +368,7 @@
   /* Build the dropdown and the quick-jump chips from CHAPTERS. */
   select.innerHTML = ORDER.map(function (year) {
     var chapter = CHAPTERS[year];
-    var suffix = chapter.current
-      ? " — CURRENT CHAPTER"
-      : hasPeople(chapter)
-        ? ""
-        : " — NO RECORDS";
+    var suffix = chapter.current ? " — CURRENT CHAPTER" : "";
     return (
       '<option value="' +
       year +
@@ -362,11 +384,8 @@
   })
     .map(function (year) {
       var chapter = CHAPTERS[year];
-      var empty = hasPeople(chapter) ? "" : " is-empty";
       return (
-        '<button type="button" class="tag year-chip' +
-        empty +
-        '" data-year="' +
+        '<button type="button" class="tag year-chip" data-year="' +
         year +
         '" aria-pressed="false">' +
         esc(chapter.label) +
@@ -397,7 +416,7 @@
 
   /* Honour ?year= on first load. */
   var initial = new URLSearchParams(window.location.search).get("year");
-  setYear(initial && CHAPTERS[initial] ? initial : CURRENT, false);
+  setYear(initial || CURRENT, false);
 
   var profileDialog = document.getElementById("person-dialog");
   var profileClose =
