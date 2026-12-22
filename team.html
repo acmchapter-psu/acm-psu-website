@@ -247,6 +247,64 @@ Across her work, Shoug combines software engineering, cybersecurity, AI, technic
         </div>
       </section>
 
+      <!--
+        Hand-written alumni, shown when "Alumni" is chosen in the selector.
+        A card here is used only while that person has no public account
+        profile; once they do, public-roster.ts shows the account instead,
+        matched on data-person-slug.
+      -->
+      <template id="alumni-written">
+        <div
+          class="member-card person-card"
+          role="button"
+          tabindex="0"
+          aria-haspopup="dialog"
+          aria-label="View profile for Muhammad Yawar Hayat"
+          data-person-name="Muhammad Yawar Hayat"
+          data-person-slug="muhammad-yawar-hayat"
+          data-person-role="Former President"
+          data-person-college="College of Computer &amp; Information Sciences"
+          data-person-id="0x01_LEAD"
+          data-person-year="2026"
+          data-person-term="Alumni"
+          data-person-service="Former President; organizer for JAM.26 and ACM/CyberTech CTF events"
+          data-person-bio="Muhammad Yawar Hayat is a former President of the ACM Student Chapter at Prince Sultan University and was a hands-on organizer of the chapter’s major technical events. His work combined event leadership, sponsor outreach, cybersecurity challenge development, workshop instruction, infrastructure operations, and live technical support.
+
+For ACM/CyberTech CTF 3.0, Muhammad handled the event end to end: planning the competition, reaching out to sponsors, designing and developing challenges across multiple categories, deploying and maintaining the technical infrastructure, delivering the participant workshop, and providing live support throughout the competition. He also supported the earlier ACM/Cyber-Tech CTF 2.0 as ACM President, helping coordinate the collaboration between the organizing clubs.
+
+Muhammad was also an organizer of WebForge 2026, where his responsibilities included event planning, sponsor outreach, infrastructure setup, and live technical support. Across these initiatives, he worked at the intersection of leadership and technical delivery, helping move events from early planning through deployment and on-site execution."
+        >
+          <div class="member-img-box">
+            <div
+              style="
+                width: 100%;
+                height: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: var(--bg-base);
+                font-family: var(--font-display);
+                font-size: 2rem;
+                color: var(--text-dark);
+              "
+              aria-hidden="true"
+            >
+              MY
+            </div>
+          </div>
+          <div class="member-info">
+            <h3 class="member-name">Muhammad Yawar Hayat</h3>
+            <div class="mono-meta">Former President</div>
+            <div
+              class="mono-meta"
+              style="color: var(--text-dark); margin-top: 0.5rem"
+            >
+              ID: 0x01_LEAD
+            </div>
+          </div>
+        </div>
+      </template>
+
       <section class="archive-footer">
         <div class="container">
           <div class="archive-selector">
@@ -439,14 +497,14 @@ Across her work, Shoug combines software engineering, cybersecurity, AI, technic
 
     <script src="assets/js/i18n.js?v=20261222-1" defer></script>
     <script src="assets/js/project-names.js?v=20260922-2" defer></script>
-    <script src="assets/js/team.js?v=20261222-2" defer></script>
+    <script src="assets/js/team.js?v=20261222-3" defer></script>
     <script src="assets/js/main.js?v=20261222-1" defer></script>
     <!-- Adds members who chose to be listed publicly. The hand-written roster
          above is only the fallback for when the platform is unreachable. -->
     <script src="/assets/js/app/env.js?v=20260922-9"></script>
     <script
       type="module"
-      src="/assets/js/app/public-roster.js?v=20261222-2"
+      src="/assets/js/app/public-roster.js?v=20261222-3"
     ></script>
   </body>
 </html>

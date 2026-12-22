@@ -578,18 +578,26 @@ async function start(): Promise<void> {
 
   // Handed over before waiting on the current chapter, so a direct link to
   // ?year=alumni works too.
-  if (alumni.length) {
-    document.dispatchEvent(
-      new CustomEvent("acm:alumniready", {
-        detail: [
-          sectionLabel("Alumni", "ARCHIVE", alumni.length),
-          h("div", { class: "members-grid" }, alumni.map(buildAlumnus)),
-        ]
-          .map((node) => node.outerHTML)
-          .join(""),
-      }),
-    );
-  }
+  // Hand-written alumni stay until their owner has a public account of any kind.
+  const listed = new Set(
+    members.map((member) => member.person_slug ?? personSlug(member.name)),
+  );
+  const writtenAlumni = [
+    ...(document
+      .querySelector<HTMLTemplateElement>("#alumni-written")
+      ?.content.querySelectorAll<HTMLElement>("[data-person-slug]") ?? []),
+  ]
+    .filter((el) => !listed.has(el.dataset.personSlug ?? ""))
+    .map((el) => el.cloneNode(true) as HTMLElement);
+  const alumniCards = [...alumni.map(buildAlumnus), ...writtenAlumni];
+  document.dispatchEvent(
+    new CustomEvent("acm:alumniready", {
+      detail: alumniCards.length
+        ? sectionLabel("Alumni", "ARCHIVE", alumniCards.length).outerHTML +
+          h("div", { class: "members-grid" }, alumniCards).outerHTML
+        : "",
+    }),
+  );
 
   await currentChapterShown(roster);
 

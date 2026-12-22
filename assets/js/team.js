@@ -31,7 +31,7 @@
  * `photo` is optional.
  *
  * The Alumni entry is filled by platform/pages/public-roster.ts from members'
- * accounts; there is nothing to maintain for it here.
+ * accounts, plus any hand-written cards in team.html (#alumni-written).
  * --------------------------------------------------------------------------- */
 
 (function () {
@@ -70,8 +70,20 @@
     }
   });
 
-  /* Sent by public-roster.ts once the live directory has been read. */
-  var alumniMarkup = "";
+  /* Starts as the hand-written alumni in team.html; public-roster.ts sends
+     the full list once the live directory has been read. */
+  var writtenAlumni = document.getElementById("alumni-written");
+  var writtenCount = writtenAlumni
+    ? writtenAlumni.content.querySelectorAll(".person-card").length
+    : 0;
+  var alumniMarkup = writtenCount
+    ? '<div class="section-label"><h2>Alumni</h2><span class="mono-meta">ARCHIVE // ' +
+      writtenCount +
+      (writtenCount === 1 ? " RECORD" : " RECORDS") +
+      '</span></div><div class="members-grid">' +
+      writtenAlumni.innerHTML +
+      "</div>"
+    : "";
   document.addEventListener("acm:alumniready", function (event) {
     alumniMarkup = event.detail || "";
     if (select.value === "alumni") {
