@@ -540,6 +540,9 @@
     Directory: "مجلد",
     OPEN: "فتح",
     DOWNLOAD: "تنزيل",
+    "DOWNLOAD ALL": "تنزيل الكل",
+    "The download failed. Please try again.": "تعذّر التنزيل. حاول مرة أخرى.",
+    "There are no files to download here.": "لا توجد ملفات للتنزيل هنا.",
     OFFICIAL: "وثيقة",
     DOC: "رسمية",
 
@@ -1229,6 +1232,11 @@
     [/^(\d+) of (\d+) filled$/, "$1 من $2 مشغولة"],
     [/^OPENS (.+)$/, "تُفتح $1"],
     [/^(\d+) RECORDS$/, "$1 سجلات"],
+    [/^Download (.+)$/, "تنزيل $1"],
+    [
+      /^(\d+) of (\d+) files could not be downloaded\.$/,
+      "تعذّر تنزيل $1 من $2 ملفات.",
+    ],
     [/^(\d+) PUBLIC FILES$/, "$1 ملفات عامة"],
     [/^(\d+) FILES$/, "$1 ملفات"],
     [/^(\d+) FOLDERS$/, "$1 مجلدات"],

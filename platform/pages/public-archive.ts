@@ -27,6 +27,14 @@ import type {
   Project,
 } from "../lib/types.js";
 import { svgIcon, type IconName } from "../lib/file-icons.js";
+import {
+  downloadName,
+  fetchItem,
+  isDownloadable,
+  saveBlob,
+  saveZip,
+} from "../lib/download.js";
+import { toast } from "../lib/ui.js";
 
 /**
  * Which icon an item gets. The format and mime type say what the file is; the
@@ -128,6 +136,9 @@ async function start(): Promise<void> {
   let categoryFilter = "";
   let folderId: string | null | undefined = undefined; // undefined = every item
   let gridView = false;
+  // What is on screen, which is what "download all" saves.
+  let shownItems: ArchiveItem[] = [];
+  let shownFolders: ArchiveFolder[] = [];
 
   const listHost = h("div", { class: "browser-list" });
   const crumbs = h("nav", {
@@ -140,6 +151,108 @@ async function start(): Promise<void> {
     const url = await itemUrl(item);
     if (url)
       window.open(url, item.kind === "link" ? "_blank" : "_self", "noopener");
+  }
+
+  /** Disables a button while its download is being fetched. */
+  async function whileBusy(
+    button: HTMLButtonElement,
+    work: () => Promise<void>,
+  ): Promise<void> {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      await work();
+    } catch {
+      toast("The download failed. Please try again.", "err");
+    } finally {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    }
+  }
+
+  function downloadButton(
+    name: string,
+    work: () => Promise<void>,
+  ): HTMLButtonElement {
+    const button = h(
+      "button",
+      {
+        type: "button",
+        class: "browser-download",
+        "aria-label": `Download ${name}`,
+        onclick: () => void whileBusy(button, work),
+      },
+      h("span", { class: "icon", html: svgIcon("download") }),
+      h("span", { class: "browser-download-label" }, "DOWNLOAD"),
+    );
+    return button;
+  }
+
+  /** Folder names leading to an item, starting below `root` when given. */
+  function folderTrail(item: ArchiveItem, root?: string): string[] {
+    const trail: string[] = [];
+    let id = item.folder_id;
+    while (id && id !== root) {
+      const folder = allFolders.find((f: ArchiveFolder) => f.id === id);
+      if (!folder) break;
+      trail.unshift(folder.name);
+      id = folder.parent_id;
+    }
+    return trail;
+  }
+
+  /** Every item in a folder and in the folders below it. */
+  async function itemsWithin(folder: ArchiveFolder): Promise<ArchiveItem[]> {
+    const children = allFolders.filter(
+      (f: ArchiveFolder) => f.parent_id === folder.id,
+    );
+    const lists = await Promise.all([
+      archiveItems({ folderId: folder.id }),
+      ...children.map(itemsWithin),
+    ]);
+    return lists.flat();
+  }
+
+  async function downloadZip(
+    items: ArchiveItem[],
+    name: string,
+    folderOf: (item: ArchiveItem) => string[],
+  ): Promise<void> {
+    const files = items.filter(isDownloadable);
+    if (!files.length) {
+      toast("There are no files to download here.", "err");
+      return;
+    }
+    const failed = await saveZip(
+      files.map((item) => ({ item, folder: folderOf(item) })),
+      name,
+    );
+    if (failed) {
+      toast(
+        `${failed} of ${files.length} files could not be downloaded.`,
+        "err",
+      );
+    }
+  }
+
+  async function downloadShown(): Promise<void> {
+    const nested = await Promise.all(shownFolders.map(itemsWithin));
+    // At the top level the list already includes what is inside the folders.
+    const unique = new Map(
+      [...shownItems, ...nested.flat()]
+        .filter((item) => !categoryFilter || item.category === categoryFilter)
+        .map((item) => [item.id, item]),
+    );
+    const here = folderId ?? undefined;
+    const name =
+      (here && folderName.get(here)) ||
+      projectTitle.get(projectFilter) ||
+      "ACM PSU Archive";
+    await downloadZip([...unique.values()], name, (item) => {
+      const project = item.project_id && projectTitle.get(item.project_id);
+      const trail = folderTrail(item, here);
+      return !here && !projectFilter && project ? [project, ...trail] : trail;
+    });
   }
 
   async function draw(): Promise<void> {
@@ -189,6 +302,11 @@ async function start(): Promise<void> {
         : null,
     );
 
+    shownItems = visible;
+    shownFolders = childFolders;
+    downloadAllButton.hidden =
+      !childFolders.length && !visible.some(isDownloadable);
+
     countLabel.textContent = `${visible.length} RECORD${visible.length === 1 ? "" : "S"}`;
 
     if (!childFolders.length && !visible.length) {
@@ -213,60 +331,82 @@ async function start(): Promise<void> {
       listHost,
       childFolders.map((folder: ArchiveFolder) =>
         h(
-          "button",
-          {
-            type: "button",
-            class: "browser-row",
-            onclick: () => {
-              folderId = folder.id;
-              void draw();
+          "div",
+          { class: "browser-item" },
+          h(
+            "button",
+            {
+              type: "button",
+              class: "browser-row",
+              onclick: () => {
+                folderId = folder.id;
+                void draw();
+              },
             },
-          },
-          h(
-            "div",
-            { class: "fname" },
-            h("span", { class: "icon", html: svgIcon("folder") }),
-            h("span", folder.name),
+            h(
+              "div",
+              { class: "fname" },
+              h("span", { class: "icon", html: svgIcon("folder") }),
+              h("span", folder.name),
+            ),
+            h("span", { class: "fcell" }, "DIR"),
+            h(
+              "span",
+              { class: "fcell col-hide" },
+              folder.project_id
+                ? (projectTitle.get(folder.project_id) ?? "")
+                : "",
+            ),
+            h(
+              "span",
+              { class: "fcell col-hide" },
+              folder.section.toUpperCase(),
+            ),
+            h("span", { class: "file-act" }, "→"),
           ),
-          h("span", { class: "fcell" }, "DIR"),
-          h(
-            "span",
-            { class: "fcell col-hide" },
-            folder.project_id
-              ? (projectTitle.get(folder.project_id) ?? "")
-              : "",
+          downloadButton(folder.name, async () =>
+            downloadZip(await itemsWithin(folder), folder.name, (item) =>
+              folderTrail(item, folder.id),
+            ),
           ),
-          h("span", { class: "fcell col-hide" }, folder.section.toUpperCase()),
-          h("span", { class: "file-act" }, "→"),
         ),
       ),
 
       visible.map((item: ArchiveItem) =>
         h(
-          "button",
-          {
-            type: "button",
-            class: "browser-row",
-            onclick: () => void open(item),
-          },
+          "div",
+          { class: "browser-item" },
           h(
-            "div",
-            { class: "fname" },
-            h("span", { class: "icon", html: icon(item) }),
-            h("span", item.name),
+            "button",
+            {
+              type: "button",
+              class: "browser-row",
+              onclick: () => void open(item),
+            },
+            h(
+              "div",
+              { class: "fname" },
+              h("span", { class: "icon", html: icon(item) }),
+              h("span", item.name),
+            ),
+            h("span", { class: "fcell" }, badge(item)),
+            h(
+              "span",
+              { class: "fcell col-hide" },
+              item.project_id ? (projectTitle.get(item.project_id) ?? "") : "",
+            ),
+            h(
+              "span",
+              { class: "fcell col-hide" },
+              item.size_label ?? fileSize(item.size_bytes),
+            ),
+            h("span", { class: "file-act" }, "›"),
           ),
-          h("span", { class: "fcell" }, badge(item)),
-          h(
-            "span",
-            { class: "fcell col-hide" },
-            item.project_id ? (projectTitle.get(item.project_id) ?? "") : "",
-          ),
-          h(
-            "span",
-            { class: "fcell col-hide" },
-            item.size_label ?? fileSize(item.size_bytes),
-          ),
-          h("span", { class: "file-act" }, "›"),
+          isDownloadable(item)
+            ? downloadButton(item.name, async () =>
+                saveBlob(await fetchItem(item), downloadName(item)),
+              )
+            : null,
         ),
       ),
     );
@@ -317,6 +457,17 @@ async function start(): Promise<void> {
     void draw();
   });
 
+  const downloadAllButton = h(
+    "button",
+    {
+      type: "button",
+      class: "btn-ghost",
+      hidden: true,
+      onclick: () => void whileBusy(downloadAllButton, downloadShown),
+    },
+    "DOWNLOAD ALL",
+  ) as HTMLButtonElement;
+
   const viewButton = h(
     "button",
     { type: "button", class: "btn-ghost" },
@@ -337,6 +488,7 @@ async function start(): Promise<void> {
       projectSelect,
       categorySelect,
       viewButton,
+      downloadAllButton,
       countLabel,
     ),
     crumbs,
